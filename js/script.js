@@ -1,73 +1,203 @@
-const form = document.getElementById("todoForm");
-const todoInput = document.getElementById("todoInput");
-const dateInput = document.getElementById("dateInput");
-const todoList = document.getElementById("todoList");
-const filter = document.getElementById("filter");
-const deleteAllBtn = document.getElementById("deleteAll");
+// Get elements
+const todoForm = document.getElementById('todoForm');
+const todoInput = document.getElementById('todoInput');
+const dateInput = document.getElementById('dateInput');
+const todoList = document.getElementById('todoList');
+const deleteAllBtn = document.getElementById('deleteAll');
+const filterBtns = document.querySelectorAll('.filter-btn');
+const emptyState = document.getElementById('emptyState');
 
-form.addEventListener("submit", function(e) {
-  e.preventDefault();
+// Stats elements
+const totalTasks = document.getElementById('totalTasks');
+const activeTasks = document.getElementById('activeTasks');
+const completedTasks = document.getElementById('completedTasks');
 
-  if (todoInput.value === "" || dateInput.value === "") {
-    alert("To-Do dan Tanggal wajib diisi!");
-    return;
-  }
+// State
+let todos = JSON.parse(localStorage.getItem('todos')) || [];
+let currentFilter = 'all';
 
-  addTodo(todoInput.value, dateInput.value);
-  todoInput.value = "";
-  dateInput.value = "";
+// Initialize
+document.addEventListener('DOMContentLoaded', () => {
+    renderTodos();
+    updateStats();
 });
 
-function addTodo(todo, date) {
-  const li = document.createElement("li");
+// Add todo
+todoForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    
+    const text = todoInput.value.trim();
+    const date = dateInput.value;
+    
+    if (text === '') return;
+    
+    const todo = {
+        id: Date.now(),
+        text: text,
+        date: date,
+        completed: false,
+        createdAt: new Date().toISOString()
+    };
+    
+    todos.unshift(todo);
+    saveTodos();
+    renderTodos();
+    updateStats();
+    
+    // Reset form
+    todoInput.value = '';
+    dateInput.value = '';
+    todoInput.focus();
+    
+    // Add animation
+    const firstItem = todoList.querySelector('li');
+    if (firstItem) {
+        firstItem.style.animation = 'none';
+        setTimeout(() => {
+            firstItem.style.animation = 'slideInRight 0.4s ease';
+        }, 10);
+    }
+});
 
-  li.innerHTML = `
-    <span>${todo} - ${date}</span>
-    <div>
-      <button class="complete">✓</button>
-      <button class="delete">✕</button>
-    </div>
-  `;
-
-  todoList.appendChild(li);
+// Render todos
+function renderTodos() {
+    todoList.innerHTML = '';
+    
+    let filteredTodos = todos;
+    
+    // Apply filter
+    if (currentFilter === 'active') {
+        filteredTodos = todos.filter(todo => !todo.completed);
+    } else if (currentFilter === 'completed') {
+        filteredTodos = todos.filter(todo => todo.completed);
+    }
+    
+    // Show empty state
+    if (filteredTodos.length === 0) {
+        emptyState.classList.add('show');
+        todoList.style.display = 'none';
+    } else {
+        emptyState.classList.remove('show');
+        todoList.style.display = 'flex';
+    }
+    
+    // Render each todo
+    filteredTodos.forEach((todo, index) => {
+        const li = document.createElement('li');
+        li.className = todo.completed ? 'completed' : '';
+        li.style.animationDelay = `${index * 0.05}s`;
+        
+        li.innerHTML = `
+            <div class="todo-checkbox" onclick="toggleTodo(${todo.id})">
+                <i class="fas fa-check"></i>
+            </div>
+            <div class="todo-content">
+                <div class="todo-text">${escapeHtml(todo.text)}</div>
+                ${todo.date ? `<div class="todo-date"><i class="far fa-calendar"></i> ${formatDate(todo.date)}</div>` : ''}
+            </div>
+            <div class="todo-actions">
+                <button class="todo-btn btn-delete" onclick="deleteTodo(${todo.id})" title="Delete">
+                    <i class="fas fa-trash-alt"></i>
+                </button>
+            </div>
+        `;
+        
+        todoList.appendChild(li);
+    });
 }
 
-todoList.addEventListener("click", function(e) {
-  if (e.target.classList.contains("delete")) {
-    e.target.parentElement.parentElement.remove();
-  }
-
-  if (e.target.classList.contains("complete")) {
-    e.target.parentElement.parentElement.classList.toggle("completed");
-  }
-});
-
-filter.addEventListener("change", function(e) {
-  const todos = todoList.childNodes;
-
-  todos.forEach(function(todo) {
-    switch (e.target.value) {
-      case "all":
-        todo.style.display = "flex";
-        break;
-      case "completed":
-        todo.style.display = todo.classList.contains("completed") ? "flex" : "none";
-        break;
-      case "uncompleted":
-        todo.style.display = !todo.classList.contains("completed") ? "flex" : "none";
-        break;
+// Toggle todo completion
+function toggleTodo(id) {
+    const todo = todos.find(t => t.id === id);
+    if (todo) {
+        todo.completed = !todo.completed;
+        saveTodos();
+        renderTodos();
+        updateStats();
     }
-  });
+}
+
+// Delete todo
+function deleteTodo(id) {
+    if (confirm('Are you sure you want to delete this task?')) {
+        todos = todos.filter(t => t.id !== id);
+        saveTodos();
+        renderTodos();
+        updateStats();
+    }
+}
+
+// Delete all todos
+deleteAllBtn.addEventListener('click', () => {
+    if (todos.length === 0) {
+        alert('No tasks to delete!');
+        return;
+    }
+    
+    if (confirm('Are you sure you want to delete all tasks? This cannot be undone.')) {
+        todos = [];
+        saveTodos();
+        renderTodos();
+        updateStats();
+    }
 });
 
-deleteAllBtn.addEventListener("click", function () {
-  if (todoList.children.length === 0) {
-    alert("Tidak ada to-do yang bisa dihapus.");
-    return;
-  }
-
-  const confirmDelete = confirm("Yakin ingin menghapus semua to-do?");
-  if (confirmDelete) {
-    todoList.innerHTML = "";
-  }
+// Filter todos
+filterBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        // Remove active class from all buttons
+        filterBtns.forEach(b => b.classList.remove('active'));
+        
+        // Add active class to clicked button
+        btn.classList.add('active');
+        
+        // Set current filter
+        currentFilter = btn.dataset.filter;
+        
+        // Render todos
+        renderTodos();
+    });
 });
+
+// Update statistics
+function updateStats() {
+    const total = todos.length;
+    const active = todos.filter(t => !t.completed).length;
+    const completed = todos.filter(t => t.completed).length;
+    
+    // Langsung update angka real-time tanpa animasi
+    totalTasks.textContent = total;
+    activeTasks.textContent = active;
+    completedTasks.textContent = completed;
+}
+
+// Save to localStorage
+function saveTodos() {
+    localStorage.setItem('todos', JSON.stringify(todos));
+}
+
+// Format date
+function formatDate(dateString) {
+    const date = new Date(dateString);
+    const options = { year: 'numeric', month: 'short', day: 'numeric' };
+    return date.toLocaleDateString('en-US', options);
+}
+
+// Escape HTML to prevent XSS
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+    // Ctrl/Cmd + K to focus input
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        todoInput.focus();
+    }
+});
+
+// Auto-focus input on load
+todoInput.focus();
